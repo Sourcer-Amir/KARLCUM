@@ -59,10 +59,21 @@ function Balloons() {
 }
 
 function GiftBox({ onOpen }: { onOpen: () => void }) {
+  const [audioError, setAudioError] = useState(false);
+
+  const handleClick = () => {
+    try {
+      onOpen();
+    } catch {
+      setAudioError(true);
+      onOpen();
+    }
+  };
+
   return (
     <motion.div
       className="flex flex-col items-center justify-center min-h-screen relative z-10 cursor-pointer"
-      onClick={onOpen}
+      onClick={handleClick}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.8 }}
@@ -103,18 +114,34 @@ function GiftBox({ onOpen }: { onOpen: () => void }) {
       >
         Toca para abrir {"🎂"}
       </motion.p>
+      {audioError && (
+        <p className="text-fiesta-yellow/60 text-xs mt-2">No se pudo reproducir el audio</p>
+      )}
     </motion.div>
   );
 }
 
 function UnwrapAnimation({ onComplete }: { onComplete: () => void }) {
+  const completedRef = useRef(false);
+
+  const safeComplete = useCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onComplete();
+  }, [onComplete]);
+
+  useEffect(() => {
+    const timeout = setTimeout(safeComplete, 2500);
+    return () => clearTimeout(timeout);
+  }, [safeComplete]);
+
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-[#1a1a2e] to-[#0f3460]"
       initial={{ opacity: 1 }}
       animate={{ opacity: 0 }}
       transition={{ duration: 0.5, delay: 1.5 }}
-      onAnimationComplete={onComplete}
+      onAnimationComplete={safeComplete}
     >
       <motion.div
         className="w-64 h-64 bg-gradient-to-br from-fiesta-pink to-fiesta-purple rounded-2xl relative overflow-hidden"
@@ -152,6 +179,9 @@ function ScratchCard({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const hasRevealedRef = useRef(false);
+  const [canvasError, setCanvasError] = useState(false);
+  const [scratchStuck, setScratchStuck] = useState(false);
+  const scratchStartTimeRef = useRef<number>(0);
 
   const getPos = useCallback(
     (e: React.TouchEvent | React.MouseEvent) => {
@@ -195,18 +225,22 @@ function ScratchCard({
     const canvas = canvasRef.current;
     if (!canvas || hasRevealedRef.current) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const pixels = imageData.data;
-    let transparent = 0;
-    for (let i = 3; i < pixels.length; i += 4) {
-      if (pixels[i] === 0) transparent++;
-    }
-    const total = pixels.length / 4;
-    if (transparent / total > 0.5) {
-      hasRevealedRef.current = true;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      onReveal();
+    if (!ctx) { setCanvasError(true); return; }
+    try {
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = imageData.data;
+      let transparent = 0;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] === 0) transparent++;
+      }
+      const total = pixels.length / 4;
+      if (transparent / total > 0.5) {
+        hasRevealedRef.current = true;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        onReveal();
+      }
+    } catch {
+      setCanvasError(true);
     }
   }, [onReveal]);
 
@@ -214,39 +248,56 @@ function ScratchCard({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) { setCanvasError(true); return; }
 
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
 
-    const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    gradient.addColorStop(0, "#ffd700");
-    gradient.addColorStop(0.3, "#ffaa00");
-    gradient.addColorStop(0.5, "#ffd700");
-    gradient.addColorStop(0.7, "#ffaa00");
-    gradient.addColorStop(1, "#ffd700");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    try {
+      const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      gradient.addColorStop(0, "#ffd700");
+      gradient.addColorStop(0.3, "#ffaa00");
+      gradient.addColorStop(0.5, "#ffd700");
+      gradient.addColorStop(0.7, "#ffaa00");
+      gradient.addColorStop(1, "#ffd700");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = "rgba(180, 130, 0, 0.3)";
-    ctx.font = "bold " + 24 * dpr + "px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Rasca aqui", canvas.width / 2, canvas.height / 2 + 8 * dpr);
+      ctx.fillStyle = "rgba(180, 130, 0, 0.3)";
+      ctx.font = "bold " + 24 * dpr + "px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Rasca aqui", canvas.width / 2, canvas.height / 2 + 8 * dpr);
 
-    for (let i = 0; i < 30; i++) {
-      ctx.beginPath();
-      ctx.arc(
-        Math.random() * canvas.width,
-        Math.random() * canvas.height,
-        Math.random() * 3 * dpr,
-        0,
-        Math.PI * 2
-      );
-      ctx.fillStyle = "rgba(255,255,255," + (0.2 + Math.random() * 0.3) + ")";
-      ctx.fill();
+      for (let i = 0; i < 30; i++) {
+        ctx.beginPath();
+        ctx.arc(
+          Math.random() * canvas.width,
+          Math.random() * canvas.height,
+          Math.random() * 3 * dpr,
+          0,
+          Math.PI * 2
+        );
+        ctx.fillStyle = "rgba(255,255,255," + (0.2 + Math.random() * 0.3) + ")";
+        ctx.fill();
+      }
+    } catch {
+      setCanvasError(true);
     }
+
+    scratchStartTimeRef.current = Date.now();
   }, [width, height]);
+
+  useEffect(() => {
+    if (canvasError || hasRevealedRef.current) return;
+    const interval = setInterval(() => {
+      if (scratchStartTimeRef.current && Date.now() - scratchStartTimeRef.current > 30000) {
+        setScratchStuck(true);
+        clearInterval(interval);
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [canvasError]);
 
   const handleStart = useCallback(
     (e: React.TouchEvent | React.MouseEvent) => {
@@ -270,18 +321,42 @@ function ScratchCard({
     checkReveal();
   }, [checkReveal]);
 
+  if (canvasError) {
+    return (
+      <div className="absolute inset-0 w-full h-full rounded-2xl z-20 bg-gradient-to-br from-[#1a1a3e] to-[#2d1b69] flex flex-col items-center justify-center p-6">
+        <p className="text-white text-sm text-center mb-3">No se pudo cargar el raspadito</p>
+        <button
+          onClick={onReveal}
+          className="px-4 py-2 bg-fiesta-yellow text-black rounded-lg font-semibold text-sm hover:bg-fiesta-orange transition-colors"
+        >
+          Ver mensaje
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <canvas
-      ref={canvasRef}
-      className="scratch-canvas absolute inset-0 w-full h-full rounded-2xl z-20"
-      onMouseDown={handleStart}
-      onMouseMove={handleMove}
-      onMouseUp={handleEnd}
-      onMouseLeave={handleEnd}
-      onTouchStart={handleStart}
-      onTouchMove={handleMove}
-      onTouchEnd={handleEnd}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        className="scratch-canvas absolute inset-0 w-full h-full rounded-2xl z-20"
+        onMouseDown={handleStart}
+        onMouseMove={handleMove}
+        onMouseUp={handleEnd}
+        onMouseLeave={handleEnd}
+        onTouchStart={handleStart}
+        onTouchMove={handleMove}
+        onTouchEnd={handleEnd}
+      />
+      {scratchStuck && !hasRevealedRef.current && (
+        <button
+          onClick={onReveal}
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 px-3 py-1 bg-fiesta-yellow text-black rounded-lg font-semibold text-xs hover:bg-fiesta-orange transition-colors"
+        >
+          Revelar mensaje
+        </button>
+      )}
+    </>
   );
 }
 
@@ -328,13 +403,16 @@ function CardFlip({ onFlip }: { onFlip: () => void }) {
 
 export default function Home() {
   const [phase, setPhase] = useState<Phase>("landing");
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLVideoElement | null>(null);
   const [scratchSize, setScratchSize] = useState({ w: 350, h: 220 });
   const containerRef = useRef<HTMLDivElement>(null);
 
   const startAudio = useCallback(() => {
-    if (audioRef.current && audioRef.current.paused) {
-      audioRef.current.play().catch(() => {});
+    const el = audioRef.current;
+    if (el && el.paused) {
+      el.play().catch(() => {
+        console.warn("Audio playback failed — browser may require user interaction first");
+      });
     }
   }, []);
 
@@ -398,7 +476,14 @@ export default function Home() {
   return (
     <main className="min-h-screen relative overflow-hidden" ref={containerRef}>
       <Balloons />
-      <audio ref={audioRef} src="/whaza.mp3" loop preload="auto" />
+      <video
+        ref={audioRef as React.RefObject<HTMLVideoElement>}
+        src="/whaza.mp4"
+        loop
+        playsInline
+        preload="auto"
+        className="hidden"
+      />
       <AnimatePresence mode="wait">
         {phase === "landing" && (
           <GiftBox key="gift" onOpen={handleGiftOpen} />
@@ -423,7 +508,7 @@ export default function Home() {
             >
               <div className="absolute inset-0 bg-gradient-to-br from-[#1a1a3e] to-[#2d1b69] flex flex-col items-center justify-center p-6 z-10">
                 <img
-                  src="/kamada.png"
+                  src="/kamada.jpeg"
                   alt="Karlita"
                   className="w-20 h-20 rounded-full object-cover border-4 border-fiesta-yellow/60 mb-4"
                 />
@@ -453,7 +538,7 @@ export default function Home() {
               Feliz Cumpleanos!
             </h2>
             <motion.img
-              src="/kamada.png"
+              src="/kamada.jpeg"
               alt="Karlita"
               className="w-32 h-32 rounded-full object-cover border-4 border-fiesta-yellow shadow-lg mb-6"
               initial={{ scale: 0 }}
